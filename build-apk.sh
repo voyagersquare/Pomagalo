@@ -60,7 +60,7 @@ if [ ! -f "$KEYSTORE" ]; then
         -dname "CN=Pomagalo, OU=Audio, O=Pomagalo, L=Zagreb, C=HR" >/dev/null 2>&1
 fi
 
-OUT_APK="$DIST_DIR/Pomagalo-v1.0.apk"
+OUT_APK="$DIST_DIR/Pomagalo-v1.1.apk"
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" \
     --ks-key-alias pomagalo \

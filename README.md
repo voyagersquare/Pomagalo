@@ -31,15 +31,19 @@ Nativna Android aplikacija za **Teenage Engineering EP-133 K.O. II** preko **USB
 
 ## Upute za korištenje
 
-1. Instaliraj [`dist/Pomagalo-v1.0.apk`](dist/Pomagalo-v1.0.apk) na svoj Android tablet ili telefon (Android 8+).
+1. Instaliraj [`dist/Pomagalo-v1.1.apk`](dist/Pomagalo-v1.1.apk) na svoj Android tablet ili telefon (Android 8+).
 2. Spoji **EP-133 K.O. II** i Android uređaj **USB-C podatkovnim kabelom** i uključi EP-133.
 3. Otvori **Pomagalo** — gornja točkica automatski pozeleni čim prepozna EP-133 (po potrebi pritisni **Traži USB**).
-4. *(Savjet za `PLAY/STOP` s tableta)*: Na EP-133 uključi prijem MIDI Clocka: `SHIFT + ERASE` → `101` (`mid.clk.in`) → `ENTER`.
+4. **Preporučene MIDI postavke na EP-133** (`SHIFT + ERASE` → upiši kod → `ENTER`):
+   - `110` (`mid.chn.all`) — svi padovi primaju i šalju MIDI (`A: 36–47`, `B: 48–59`, `C: 60–71`, `D: 72–83`) i FX X/Y (`CC 12/13`) rade.
+   - `101` (`mid.clk.in`) — EP-133 prati BPM i `▶ PLAY` / `■ STOP` iz aplikacije (`CLK:Auto` ili `CLK:App`).
+   - `102` (`mid.clk.out`) — aplikacija prati BPM i `PLAY/STOP` sa samplera (`CLK:Auto` ili `CLK:KO2`).
+   - Tipka `KEYS` na EP-133 — za sviranje kromatske klavijature i akorda iz aplikacije.
 
 ---
 
 ## Kompajliranje iz koda
 ```bash
 ./build-apk.sh
-# Rezultat: dist/Pomagalo-v1.0.apk
+# Rezultat: dist/Pomagalo-v1.1.apk
 ```

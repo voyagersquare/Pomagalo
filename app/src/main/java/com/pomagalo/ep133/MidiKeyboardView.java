@@ -13,9 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Multi-touch MIDI keyboard & scale-chord controller for EP-133 KEYS mode.
- * Supports Chromatic Piano layout as well as Scale Pad mode (Major, Minor,
- * Pentatonic, Blues, Dorian) + optional Triad / 7th Chord mode.
+ * Multi-touch MIDI keyboard & scale-chord controller for EP-133 KEYS mode
+ * (and direct Group A/B pad triggering from C2=36).
+ * Touch keys highlight in TE Orange (#FF5500); incoming notes from the hardware
+ * EP-133 highlight in live green (#27C96F).
  */
 public final class MidiKeyboardView extends View {
 
@@ -50,14 +51,16 @@ public final class MidiKeyboardView extends View {
     private final List<KeyBox> whiteKeys = new ArrayList<>();
     private final List<KeyBox> blackKeys = new ArrayList<>();
     private final SparseArray<int[]> activePointerNotes = new SparseArray<>();
+    private final boolean[] externalNotes = new boolean[128];
 
     private final Paint whitePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint blackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint externalPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private int octave = 3;      // C3 = MIDI 48 (or 60 at oct 4)
+    private int octave = 2;      // C2 = MIDI 36 (matches EP-133 Group A start!)
     private int rootPc = 0;      // 0..11 (C..B)
     private int scaleIndex = 0;  // 0 = Chromatic piano, 1..5 = Scale pads
     private int chordMode = 0;   // 0 = Single note, 1 = Triad, 2 = 7th chord
@@ -68,6 +71,7 @@ public final class MidiKeyboardView extends View {
         whitePaint.setColor(Color.parseColor("#ECEAE4"));
         blackPaint.setColor(Color.parseColor("#1C1E24"));
         activePaint.setColor(Color.parseColor("#FF5500"));
+        externalPaint.setColor(Color.parseColor("#27C96F"));
         strokePaint.setColor(Color.parseColor("#111214"));
         strokePaint.setStyle(Paint.Style.STROKE);
         textPaint.setTextAlign(Paint.Align.CENTER);
@@ -105,6 +109,25 @@ public final class MidiKeyboardView extends View {
         invalidate();
     }
 
+    public void setExternalNoteState(int midiNote, boolean pressed) {
+        if (midiNote < 0 || midiNote >= 128) return;
+        if (externalNotes[midiNote] != pressed) {
+            externalNotes[midiNote] = pressed;
+            invalidate();
+        }
+    }
+
+    public void clearExternalNotes() {
+        boolean changed = false;
+        for (int i = 0; i < 128; i++) {
+            if (externalNotes[i]) {
+                externalNotes[i] = false;
+                changed = true;
+            }
+        }
+        if (changed) invalidate();
+    }
+
     public void releaseAll() {
         for (int i = 0; i < activePointerNotes.size(); i++) {
             int[] notes = activePointerNotes.valueAt(i);
@@ -133,7 +156,6 @@ public final class MidiKeyboardView extends View {
         int baseMidi = (octave + 1) * 12;
 
         if (scaleIndex == 0) {
-            // Classic 2-octave Chromatic Piano (15 white keys: C..C+2oct)
             int[] whiteOffsets = { 0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24 };
             float kw = (float) w / whiteOffsets.length;
             for (int i = 0; i < whiteOffsets.length; i++) {
@@ -143,7 +165,6 @@ public final class MidiKeyboardView extends View {
                 kb.rect.set(i * kw + dp, dp, (i + 1) * kw - dp, h - dp);
                 whiteKeys.add(kb);
             }
-            // Black keys placed between corresponding white keys
             int[] blackSlots = { 0, 1, 3, 4, 5, 7, 8, 10, 11, 12 };
             int[] blackOffsets = { 1, 3, 6, 8, 10, 13, 15, 18, 20, 22 };
             float bw = kw * 0.64f;
@@ -156,7 +177,6 @@ public final class MidiKeyboardView extends View {
                 blackKeys.add(kb);
             }
         } else {
-            // Scale Grid: 14 scale-degree pads across 2 rows (bottom row lower octave, top row higher)
             int[] intervals = SCALE_INTERVALS[scaleIndex];
             int cols = Math.max(5, Math.min(8, intervals.length));
             int rows = 2;
@@ -179,7 +199,7 @@ public final class MidiKeyboardView extends View {
         }
     }
 
-    private boolean isNotePressed(int note) {
+    private boolean isNoteTouched(int note) {
         for (int i = 0; i < activePointerNotes.size(); i++) {
             int[] arr = activePointerNotes.valueAt(i);
             if (arr != null) {
@@ -189,6 +209,10 @@ public final class MidiKeyboardView extends View {
         return false;
     }
 
+    private boolean isNoteExternal(int note) {
+        return note >= 0 && note < 128 && externalNotes[note];
+    }
+
     private int[] expandChord(int rootNote) {
         if (chordMode == 0) return new int[] { rootNote };
         if (scaleIndex == 0) {
@@ -196,7 +220,6 @@ public final class MidiKeyboardView extends View {
                     ? new int[] { rootNote, Math.min(127, rootNote + 4), Math.min(127, rootNote + 7) }
                     : new int[] { rootNote, Math.min(127, rootNote + 4), Math.min(127, rootNote + 7), Math.min(127, rootNote + 11) };
         }
-        // Diatonic chord in selected scale
         int[] iv = SCALE_INTERVALS[scaleIndex];
         int rel = ((rootNote - rootPc) % 12 + 12) % 12;
         int deg = 0;
@@ -234,28 +257,34 @@ public final class MidiKeyboardView extends View {
         strokePaint.setStrokeWidth(1.5f * dp);
 
         if (scaleIndex == 0) {
+            strokePaint.setColor(Color.parseColor("#111214"));
             for (KeyBox kb : whiteKeys) {
-                Paint p = isNotePressed(kb.midiNote) ? activePaint : whitePaint;
+                boolean touched = isNoteTouched(kb.midiNote);
+                boolean ext = isNoteExternal(kb.midiNote);
+                Paint p = touched ? activePaint : (ext ? externalPaint : whitePaint);
                 canvas.drawRoundRect(kb.rect, 5 * dp, 5 * dp, p);
                 canvas.drawRoundRect(kb.rect, 5 * dp, 5 * dp, strokePaint);
                 textPaint.setTextSize(10 * dp);
-                textPaint.setColor(isNotePressed(kb.midiNote) ? Color.WHITE : Color.parseColor("#444852"));
+                textPaint.setColor((touched || ext) ? Color.WHITE : Color.parseColor("#444852"));
                 canvas.drawText(kb.label, kb.rect.centerX(), kb.rect.bottom - 10 * dp, textPaint);
             }
             for (KeyBox kb : blackKeys) {
-                Paint p = isNotePressed(kb.midiNote) ? activePaint : blackPaint;
+                boolean touched = isNoteTouched(kb.midiNote);
+                boolean ext = isNoteExternal(kb.midiNote);
+                Paint p = touched ? activePaint : (ext ? externalPaint : blackPaint);
                 canvas.drawRoundRect(kb.rect, 4 * dp, 4 * dp, p);
                 canvas.drawRoundRect(kb.rect, 4 * dp, 4 * dp, strokePaint);
             }
         } else {
+            strokePaint.setColor(Color.parseColor("#353944"));
             for (KeyBox kb : whiteKeys) {
-                boolean down = isNotePressed(kb.midiNote);
-                Paint p = down ? activePaint : (kb.isBlack ? blackPaint : whitePaint);
+                boolean touched = isNoteTouched(kb.midiNote);
+                boolean ext = isNoteExternal(kb.midiNote);
+                Paint p = touched ? activePaint : (ext ? externalPaint : (kb.isBlack ? blackPaint : whitePaint));
                 canvas.drawRoundRect(kb.rect, 10 * dp, 10 * dp, p);
-                strokePaint.setColor(Color.parseColor("#353944"));
                 canvas.drawRoundRect(kb.rect, 10 * dp, 10 * dp, strokePaint);
                 textPaint.setTextSize(14 * dp);
-                textPaint.setColor(down ? Color.WHITE : (kb.isBlack ? Color.parseColor("#ECEAE4") : Color.parseColor("#111214")));
+                textPaint.setColor((touched || ext) ? Color.WHITE : (kb.isBlack ? Color.parseColor("#ECEAE4") : Color.parseColor("#111214")));
                 canvas.drawText(kb.label, kb.rect.centerX(), kb.rect.centerY() + 5 * dp, textPaint);
             }
         }

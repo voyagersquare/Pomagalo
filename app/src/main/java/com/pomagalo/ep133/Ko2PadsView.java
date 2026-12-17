@@ -16,7 +16,10 @@ import android.view.View;
  *   Row 1:          4 (+6),  5 (+7),  6 (+8)
  *   Row 2:          1 (+3),  2 (+4),  3 (+5)
  *   Row 3 (bottom): . (+0),  0 (+1),  ENT (+2)
- * Group base notes: A=36, B=48, C=60, D=72 (live-verified EP-133 MIDI note map).
+ * Group base notes: A=36, B=48, C=60, D=72 (verified EP-133 MIDI note map).
+ *
+ * Touch hits highlight in TE Orange (#FF5500); incoming hardware hits from the
+ * physical EP-133 highlight in live green (#27C96F).
  */
 public final class Ko2PadsView extends View {
 
@@ -41,9 +44,13 @@ public final class Ko2PadsView extends View {
 
     private final RectF[] rects = new RectF[12];
     private final SparseIntArray pointerToPad = new SparseIntArray();
+    private final boolean[] externalNotes = new boolean[128];
+
     private final Paint padPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint externalPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint externalStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint notePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -55,8 +62,11 @@ public final class Ko2PadsView extends View {
         for (int i = 0; i < 12; i++) rects[i] = new RectF();
         padPaint.setColor(Color.parseColor("#23252C"));
         activePaint.setColor(Color.parseColor("#FF5500"));
+        externalPaint.setColor(Color.parseColor("#27C96F"));
         strokePaint.setColor(Color.parseColor("#383C47"));
         strokePaint.setStyle(Paint.Style.STROKE);
+        externalStrokePaint.setColor(Color.parseColor("#B9FFD7"));
+        externalStrokePaint.setStyle(Paint.Style.STROKE);
         labelPaint.setColor(Color.parseColor("#ECEAE4"));
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setFakeBoldText(true);
@@ -66,10 +76,35 @@ public final class Ko2PadsView extends View {
 
     public void setPadListener(PadListener listener) { this.listener = listener; }
 
+    public int getGroupIndex() { return groupIndex; }
+
     public void setGroupIndex(int group) {
         releaseAll();
         this.groupIndex = Math.max(0, Math.min(3, group));
         invalidate();
+    }
+
+    public boolean isTouching() {
+        return pointerToPad.size() > 0;
+    }
+
+    public void setExternalNoteState(int midiNote, boolean pressed) {
+        if (midiNote < 0 || midiNote >= 128) return;
+        if (externalNotes[midiNote] != pressed) {
+            externalNotes[midiNote] = pressed;
+            invalidate();
+        }
+    }
+
+    public void clearExternalNotes() {
+        boolean changed = false;
+        for (int i = 0; i < 128; i++) {
+            if (externalNotes[i]) {
+                externalNotes[i] = false;
+                changed = true;
+            }
+        }
+        if (changed) invalidate();
     }
 
     public void releaseAll() {
@@ -85,7 +120,7 @@ public final class Ko2PadsView extends View {
         return 36 + groupIndex * 12 + OFFSETS[padIdx];
     }
 
-    private boolean isPadPressed(int padIdx) {
+    private boolean isPadTouched(int padIdx) {
         for (int i = 0; i < pointerToPad.size(); i++) {
             if (pointerToPad.valueAt(i) == padIdx) return true;
         }
@@ -114,19 +149,27 @@ public final class Ko2PadsView extends View {
         canvas.drawColor(Color.parseColor("#111214"));
         float dp = getResources().getDisplayMetrics().density;
         strokePaint.setStrokeWidth(1.5f * dp);
+        externalStrokePaint.setStrokeWidth(2.2f * dp);
 
+        char grpChar = (char) ('A' + groupIndex);
         for (int i = 0; i < 12; i++) {
-            boolean down = isPadPressed(i);
-            canvas.drawRoundRect(rects[i], 10 * dp, 10 * dp, down ? activePaint : padPaint);
-            canvas.drawRoundRect(rects[i], 10 * dp, 10 * dp, strokePaint);
+            int note = noteForPad(i);
+            boolean touched = isPadTouched(i);
+            boolean ext = externalNotes[note];
+            Paint fill = touched ? activePaint : (ext ? externalPaint : padPaint);
+            Paint stroke = ext ? externalStrokePaint : strokePaint;
 
+            canvas.drawRoundRect(rects[i], 10 * dp, 10 * dp, fill);
+            canvas.drawRoundRect(rects[i], 10 * dp, 10 * dp, stroke);
+
+            boolean lit = touched || ext;
             labelPaint.setTextSize(18 * dp);
-            labelPaint.setColor(down ? Color.WHITE : Color.parseColor("#ECEAE4"));
+            labelPaint.setColor(lit ? Color.WHITE : Color.parseColor("#ECEAE4"));
             canvas.drawText(LABELS[i], rects[i].centerX(), rects[i].centerY() + 3 * dp, labelPaint);
 
             notePaint.setTextSize(10 * dp);
-            notePaint.setColor(down ? Color.parseColor("#FFE4D4") : Color.parseColor("#8A8D96"));
-            canvas.drawText("MIDI " + noteForPad(i), rects[i].centerX(), rects[i].bottom - 8 * dp, notePaint);
+            notePaint.setColor(lit ? Color.parseColor("#F4FFF8") : Color.parseColor("#8A8D96"));
+            canvas.drawText(grpChar + " · MIDI " + note, rects[i].centerX(), rects[i].bottom - 8 * dp, notePaint);
         }
     }
 
@@ -145,7 +188,6 @@ public final class Ko2PadsView extends View {
                 for (int i = 0; i < 12; i++) {
                     if (rects[i].contains(x, y)) {
                         pointerToPad.put(pid, i);
-                        // Higher touch on pad = harder velocity (like MPC/KO2 feel)
                         float rel = 1f - ((y - rects[i].top) / Math.max(1f, rects[i].height()));
                         int vel = Math.max(45, Math.min(127, Math.round(55 + rel * 72)));
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);

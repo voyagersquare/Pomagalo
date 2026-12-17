@@ -62,37 +62,42 @@ public final class EpFileClient {
 
     private byte[] request(byte[] rawPayload, long timeoutMs)
             throws IOException, EpSysExProtocol.SysExException {
-        int reqId = nextReqId.getAndIncrement() & 0x0FFF;
-        if (reqId == 0) reqId = nextReqId.getAndIncrement() & 0x0FFF;
+        bridge.setClockPausedForSysEx(true);
+        try {
+            int reqId = nextReqId.getAndIncrement() & 0x0FFF;
+            if (reqId == 0) reqId = nextReqId.getAndIncrement() & 0x0FFF;
 
-        byte[] frame = EpSysExProtocol.buildFileRequest(
-                EpSysExProtocol.PRODUCT_EP133, reqId, rawPayload, EpSysExProtocol.CMD_FILE);
-        bridge.sendRaw(frame);
+            byte[] frame = EpSysExProtocol.buildFileRequest(
+                    EpSysExProtocol.PRODUCT_EP133, reqId, rawPayload, EpSysExProtocol.CMD_FILE);
+            bridge.sendRaw(frame);
 
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (true) {
-            long rem = deadline - System.currentTimeMillis();
-            if (rem <= 0) {
-                throw new EpSysExProtocol.SysExException("Isteklo vrijeme čekanja odgovora od EP-133.");
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (true) {
+                long rem = deadline - System.currentTimeMillis();
+                if (rem <= 0) {
+                    throw new EpSysExProtocol.SysExException("Isteklo vrijeme čekanja odgovora od EP-133.");
+                }
+                byte[] incoming;
+                try {
+                    incoming = bridge.pollSysEx(rem);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new EpSysExProtocol.SysExException("Prekinuto čekanje odgovora.");
+                }
+                if (incoming == null) {
+                    throw new EpSysExProtocol.SysExException("EP-133 nije odgovorio na SysEx zahtjev.");
+                }
+                EpSysExProtocol.MatchedResponse resp =
+                        EpSysExProtocol.matchResponse(incoming, reqId, EpSysExProtocol.CMD_FILE);
+                if (resp == null) continue;
+                if (resp.status != 0) {
+                    throw new EpSysExProtocol.StatusRejectionException(
+                            resp.status, EpSysExProtocol.decodeReason(resp.payload));
+                }
+                return resp.payload;
             }
-            byte[] incoming;
-            try {
-                incoming = bridge.pollSysEx(rem);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new EpSysExProtocol.SysExException("Prekinuto čekanje odgovora.");
-            }
-            if (incoming == null) {
-                throw new EpSysExProtocol.SysExException("EP-133 nije odgovorio na SysEx zahtjev.");
-            }
-            EpSysExProtocol.MatchedResponse resp =
-                    EpSysExProtocol.matchResponse(incoming, reqId, EpSysExProtocol.CMD_FILE);
-            if (resp == null) continue;
-            if (resp.status != 0) {
-                throw new EpSysExProtocol.StatusRejectionException(
-                        resp.status, EpSysExProtocol.decodeReason(resp.payload));
-            }
-            return resp.payload;
+        } finally {
+            bridge.setClockPausedForSysEx(false);
         }
     }
 
