@@ -1,0 +1,6 @@
+build-cli/
+pomagalo-debug.jks
+.gradle/
+app/build/
+*.swp
+.DS_Store
